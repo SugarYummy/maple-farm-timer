@@ -470,11 +470,16 @@ kbd{font:600 11px var(--body);background:var(--sunk);border:1px solid var(--line
   .vol{margin-left:0}
   .f.wide{grid-column:auto}
 }
-.codechip{white-space:nowrap}.wmute{display:flex;flex-direction:column;gap:6px;margin-top:10px}.wmute .row{display:flex;flex-wrap:wrap;gap:6px}
+.side-top{flex-wrap:wrap;row-gap:8px}.codechip{white-space:nowrap}.wmute{display:flex;flex-direction:column;gap:6px;margin-top:10px}.wmute .row{display:flex;flex-wrap:wrap;gap:6px}
 .mwtag{margin-left:auto;font-size:11px;font-weight:700;padding:2px 8px;border-radius:99px;background:color-mix(in oklab,var(--good) 18%,transparent);color:var(--good)}
+.sndban{position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:90;display:flex;align-items:center;gap:12px;padding:12px 20px;border:0;border-radius:16px;background:var(--accent);color:var(--on-accent);font:inherit;text-align:left;cursor:pointer;box-shadow:0 8px 28px rgba(0,0,0,.35);animation:sndpulse 1.6s ease-in-out infinite}
+.sndban[hidden]{display:none}.sndban svg{width:28px;height:28px;flex:none}.sndban span{display:flex;flex-direction:column;gap:2px}.sndban b{font-size:15px}.sndban small{font-size:12px;opacity:.85}
+@keyframes sndpulse{50%{transform:translateX(-50%) scale(1.04)}}
+@media (prefers-reduced-motion:reduce){.sndban{animation:none}}
 </style>
 </head>
 <body>
+<button class="sndban" id="sndBanner" type="button" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/></svg><span><b>Click anywhere on this page to turn on sound</b><small>Your browser keeps it quiet until you click once.</small></span></button>
 <div class="wrap">
   <header>
     <h1><svg class="logo" viewBox="0 0 32 32"><circle cx="16" cy="16" r="13" fill="none" stroke="var(--accent)" stroke-width="3.5"/><path d="M16 9v8l5 3" stroke="var(--accent)" stroke-width="3" fill="none" stroke-linecap="round"/></svg>MapleStory Farming Timer</h1>
@@ -892,6 +897,7 @@ document.addEventListener("pointerdown", async () => {
   await ensureAudio();
   // after a reload in the middle of a run: any tap brings the alarms back, not just the button
   if (S.run && $("#resumeBtn").classList.contains("show")) schedule();
+  sndBanner();
 }, true);
 async function ensureAudio() {
   if (!A.ctx) {
@@ -904,6 +910,7 @@ async function ensureAudio() {
     A.ctx.onstatechange = () => {
       const running = A.ctx.state === "running";
       if (S.run && !running) $("#resumeBtn").classList.add("show");
+      sndBanner();
       if (S.run && running && !wasRunning && A.sources.length) schedule();
       wasRunning = running;
     };
@@ -996,7 +1003,9 @@ function tabTime(t, evs, el, left) {
   return next ? `${cd(next.at - el)} ${loot.name}` : cd(left);
 }
 const RING = 2 * Math.PI * 44;
+function sndBanner() { const off = !!N.room && !soundOn(), el = $("#sndBanner"); if (el.hidden === off) el.hidden = !off; }
 function tick() {
+  sndBanner();
   const run = S.run, t = run ? run.tpl : tpl();
   let el = elapsed();
   if (run && el >= t.length) {
@@ -1008,7 +1017,8 @@ function tick() {
     // (a run that ended long ago, while the page was closed, just clears quietly)
     return;
   }
-  if (run) { if (el < -0.02) showCountdown(cdNumber(-el)); else if (S.counting) hideReady(); }
+  if (S.wcd && S.wcd - Date.now() > -20) showCountdown(cdNumber((S.wcd - Date.now()) / 1000));
+  else { S.wcd = 0; if (run && el < -0.02) showCountdown(cdNumber(-el)); else if (S.counting) hideReady(); }
   el = Math.max(0, el);
   const left = run ? t.length - el : t.length;
   $("#bigTime").textContent = cd(left);
@@ -1844,6 +1854,7 @@ $("#themeBtn").onclick = () => {
   document.documentElement.dataset.theme = next; localStorage.setItem(KEY.theme, next);
 };
 $("#resumeBtn").onclick = () => schedule();
+$("#sndBanner").onclick = () => ensureAudio().then(sndBanner);
 let resizeTimer;
 $("#zIn").onclick = () => zoomStep(1);
 $("#zOut").onclick = () => zoomStep(-1);
@@ -2036,12 +2047,17 @@ const WSND = {"loot": ["data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0UAAAAPAAADTGF2Z
 const WSND_NAME = {cd: "3 2 1 Go", loot: "Loot voices", ld: "LD alarm", buff: "Buff check", wh: "WH pot"};
 const WMUTE = new Set((() => { try { return JSON.parse(localStorage.getItem("ft.wmute")) || []; } catch (e) { return []; } })());
 const wFollow = () => !!(N.room && N.room.special);
+const soundOn = () => !!(A.ctx && A.ctx.state === "running");
 async function wSound(k, i) {
+  if (k === "cd") {   // the host's 3 2 1, right now: the big numbers always show, the sound unless muted
+    S.wcd = Date.now() + CD_GO_AT * 1000 + 60; tick();
+    if (!WMUTE.has("cd") && soundOn()) scheduleCountdown(S.wcd);
+    return;
+  }
   if (WMUTE.has(k)) return;
-  if (k === "cd") { await ensureAudio(); scheduleCountdown(Date.now() + CD_GO_AT * 1000 + 60); return; }   // the host's 3 2 1, right now
   const L = WSND[k]; if (!L || !L.length) return;
   if (!(i >= 0 && i < L.length)) i = Math.floor(Math.random() * L.length);
-  await ensureAudio(); if (A.ctx.state !== "running") return;
+  if (!soundOn()) { sndBanner(); return; }   // the browser keeps the page quiet until a click (never play it late)
   const key = "w:" + k + i;
   try {
     if (!A.buffers[key]) { const d = L[i], b = atob(d.slice(d.indexOf(",") + 1)), a = new Uint8Array(b.length); for (let j = 0; j < b.length; j++) a[j] = b.charCodeAt(j); A.buffers[key] = await A.ctx.decodeAudioData(a.buffer); }
