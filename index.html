@@ -2209,7 +2209,7 @@ async function startRoomRun(run) {
   if (S.run && S.run.id !== "room") localStorage.removeItem(KEY.run);
   S.run = {start: run.start_at - N.offset, serverStart: run.start_at, tpl: run.template, id: "room"};
   renderControls(); renderLanes(); tick();
-  scheduleCountdown(S.run.start);
+  if (!wFollow() || S.run.start - Date.now() > 200) scheduleCountdown(S.run.start);   // following the game: the host's "cd" plays the 3 2 1
   try { await schedule(); } catch (e) { console.warn(e); }
 }
 function leftRoom(reason) {
